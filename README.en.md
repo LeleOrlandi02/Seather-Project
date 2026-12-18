@@ -237,7 +237,7 @@ A headset will be needed from Phase 2 onward, to check real comfort, scale and p
 - **Pull requests**: every change reaches `main` through a PR
 - **Commits**: [Conventional Commits](https://www.conventionalcommits.org/) style (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`)
 - **Planning**: GitHub Issues and Milestones, one milestone per phase; dependencies between issues use GitHub's native "Blocked by" links
-- **Task map**: [tools/task-map](tools/task-map/README.md) shows every issue as an interactive dependency map (docs in Italian)
+- **Task map**: [tools/task-map](tools/task-map/README.md) shows every issue as an interactive dependency map, online at https://leleorlandi02.github.io/Seather-Project/ (docs in Italian)
 - **Decisions**: every major architectural choice becomes an ADR in `docs/decisions/`
 
 ## Open decisions

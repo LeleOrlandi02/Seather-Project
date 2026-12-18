@@ -237,7 +237,7 @@ Il visore servirà dalla Fase 2 in poi, per verificare comfort, scala e prestazi
 - **Pull request**: ogni modifica entra in `main` tramite PR
 - **Commit**: stile [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`)
 - **Pianificazione**: GitHub Issues e Milestones, una milestone per fase; le dipendenze tra issue sono quelle native di GitHub ("Blocked by")
-- **Mappa delle task**: [tools/task-map](tools/task-map/README.md) mostra tutte le issue come una mappa interattiva delle dipendenze
+- **Mappa delle task**: [tools/task-map](tools/task-map/README.md) mostra tutte le issue come una mappa interattiva delle dipendenze, online su https://leleorlandi02.github.io/Seather-Project/
 - **Decisioni**: ogni scelta architetturale importante diventa un ADR in `docs/decisions/`
 
 ## Decisioni aperte
