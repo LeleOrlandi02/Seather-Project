@@ -41,8 +41,17 @@
   .ms-head b { color: var(--text); font-weight: 600; }
   .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 4px; }
   .bar > span { display: block; height: 100%; }
-  .meta { margin-left: auto; font-size: 12px; color: var(--muted); text-align: right; }
+  .meta { font-size: 12px; color: var(--muted); }
   .meta a { color: var(--accent); }
+  .meta { display: flex; align-items: center; gap: 14px; }
+  .refresh {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--accent); background: none;
+    color: var(--accent); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .refresh:hover { background: rgba(110, 231, 249, .12); }
+  .refresh:disabled { opacity: .6; cursor: progress; }
+  #status:empty { display: none; }
+  #status.failed { color: #f87171; }
 
   main { position: relative; overflow: auto; padding: 28px; }
   #stage { position: relative; margin: 0 auto; }
@@ -119,8 +128,12 @@
 <body>
 <header>
   <h1>Seather <small>Mappa delle task</small></h1>
+  <!-- Left of the progress bars so the task panel, which covers the right side, never hides it. -->
+  <div class="meta">
+    <button class="refresh" id="refresh" type="button" title="Ricarica i dati pubblicati senza ricaricare la pagina">Aggiorna</button>
+    <div><span id="source"></span><br><span id="status" role="status" aria-live="polite"></span></div>
+  </div>
   <div class="progress" id="progress"></div>
-  <div class="meta" id="meta"></div>
 </header>
 
 <main>
@@ -149,144 +162,221 @@
 <script src="tasks.js"></script>
 <script>
 (() => {
-  const data = window.SEATHER_TASKS;
-  const stage = document.getElementById("stage");
-  if (!data || !data.tasks) {
-    stage.outerHTML = '<div class="error"><b>Dati non trovati.</b><br>Genera <code>tasks.js</code> con <code>python tools/task-map/build.py</code> e ricarica la pagina.</div>';
-    return;
-  }
-
   const CARD_W = 250, CARD_H = 112, GAP_X = 36, GAP_Y = 64, LABEL_W = 0;
   const PHASE_COLORS = ["var(--f0)", "var(--f1)", "#f472b6", "#fbbf24", "#34d399", "#fb7185"];
+  // The Pages workflow republishes every 15 minutes; checking more often keeps
+  // the delay between a new publication and what the page shows short.
+  const AUTO_REFRESH_MS = 5 * 60 * 1000;
+  const DATA_URL = "tasks.js";
 
-  // ---- Modello -------------------------------------------------------------
-  const tasks = data.tasks;
-  const byNum = new Map(tasks.map(t => [t.number, t]));
-  for (const t of tasks) {
-    t.blockedBy = t.blockedBy.filter(n => byNum.has(n));
-    t.unlocks = [];
-  }
-  for (const t of tasks) for (const b of t.blockedBy) byNum.get(b).unlocks.push(t.number);
+  const stage = document.getElementById("stage");
+  const svg = document.getElementById("edges");
+  const panel = document.getElementById("panel");
+  const refreshBtn = document.getElementById("refresh");
+  const statusEl = document.getElementById("status");
 
-  const milestones = [...new Map(
-    tasks.filter(t => t.milestone).map(t => [t.milestoneNumber, t.milestone])
-  ).entries()].sort((a, b) => a[0] - b[0]);
-  const phaseColor = ms => {
-    const i = milestones.findIndex(([, title]) => title === ms);
-    return i < 0 ? "var(--none)" : PHASE_COLORS[i % PHASE_COLORS.length];
-  };
-
-  // Livello = cammino più lungo dalle radici (le task senza dipendenze).
-  const level = new Map();
-  const visiting = new Set();
-  const depth = n => {
-    if (level.has(n)) return level.get(n);
-    if (visiting.has(n)) return 0; // ciclo: lo si interrompe
-    visiting.add(n);
-    const d = Math.max(-1, ...byNum.get(n).blockedBy.map(depth)) + 1;
-    visiting.delete(n);
-    level.set(n, d);
-    return d;
-  };
-  tasks.forEach(t => depth(t.number));
-
-  const rows = [];
-  for (const t of tasks) (rows[level.get(t.number)] ||= []).push(t);
-
-  // Ordine nella riga: baricentro delle dipendenze, per ridurre gli incroci.
-  const pos = new Map();
-  rows.forEach((row, r) => {
-    row.sort((a, b) => {
-      const bary = t => t.blockedBy.length
-        ? t.blockedBy.reduce((s, n) => s + pos.get(n), 0) / t.blockedBy.length
-        : -1;
-      return bary(a) - bary(b) || (a.milestoneNumber ?? 99) - (b.milestoneNumber ?? 99) || a.number - b.number;
-    });
-    row.forEach((t, i) => pos.set(t.number, i - (row.length - 1) / 2));
-  });
+  let data = null;
+  let tasks = [];
+  let byNum = new Map();
+  let nodes = new Map();
+  let edges = [];
+  let selected = null;
+  let loading = false;
 
   // ---- Disegno -------------------------------------------------------------
-  const maxCols = Math.max(...rows.map(r => r.length));
-  const width = maxCols * CARD_W + (maxCols - 1) * GAP_X;
-  const height = rows.length * CARD_H + (rows.length - 1) * GAP_Y;
-  stage.style.width = width + "px";
-  stage.style.height = height + "px";
+  function render(next) {
+    data = next;
+    tasks = data.tasks;
+    byNum = new Map(tasks.map(t => [t.number, t]));
+    for (const t of tasks) {
+      t.blockedBy = t.blockedBy.filter(n => byNum.has(n));
+      t.unlocks = [];
+    }
+    for (const t of tasks) for (const b of t.blockedBy) byNum.get(b).unlocks.push(t.number);
 
-  const coords = new Map();
-  const nodes = new Map();
-  rows.forEach((row, r) => {
-    row.forEach(t => {
-      const x = LABEL_W + width / 2 + pos.get(t.number) * (CARD_W + GAP_X) - CARD_W / 2;
-      const y = r * (CARD_H + GAP_Y);
-      coords.set(t.number, { x, y });
+    const milestones = [...new Map(
+      tasks.filter(t => t.milestone).map(t => [t.milestoneNumber, t.milestone])
+    ).entries()].sort((a, b) => a[0] - b[0]);
+    const phaseColor = ms => {
+      const i = milestones.findIndex(([, title]) => title === ms);
+      return i < 0 ? "var(--none)" : PHASE_COLORS[i % PHASE_COLORS.length];
+    };
 
-      const ready = t.state === "open" && t.blockedBy.every(n => byNum.get(n).state === "closed");
-      const stateCls = t.state === "closed" ? "closed" : ready ? "ready" : "open";
-      const stateTxt = t.state === "closed" ? "completata" : ready ? "pronta" : "in attesa";
+    // Livello = cammino più lungo dalle radici (le task senza dipendenze).
+    const level = new Map();
+    const visiting = new Set();
+    const depth = n => {
+      if (level.has(n)) return level.get(n);
+      if (visiting.has(n)) return 0; // ciclo: lo si interrompe
+      visiting.add(n);
+      const d = Math.max(-1, ...byNum.get(n).blockedBy.map(depth)) + 1;
+      visiting.delete(n);
+      level.set(n, d);
+      return d;
+    };
+    tasks.forEach(t => depth(t.number));
 
-      const el = document.createElement("button");
-      el.className = "node" + (t.state === "closed" ? " closed" : "");
-      el.style.cssText = `left:${x}px;top:${y}px;height:${CARD_H}px;--w:${CARD_W}px;--phase:${phaseColor(t.milestone)}`;
-      el.innerHTML = `
-        <div class="top"><span class="num">#${t.number}</span><span>${esc(shortMs(t.milestone))}</span>
-          <span class="state ${stateCls}">${stateTxt}</span></div>
-        <div class="title">${esc(t.title)}</div>
-        <div class="dots">${labelDots(t.labels)}</div>`;
-      el.title = t.title;
-      el.addEventListener("click", () => select(t.number));
-      el.addEventListener("mouseenter", () => highlight(t.number));
-      el.addEventListener("mouseleave", () => highlight(selected));
-      stage.appendChild(el);
-      nodes.set(t.number, el);
+    const rows = [];
+    for (const t of tasks) (rows[level.get(t.number)] ||= []).push(t);
+
+    // Ordine nella riga: baricentro delle dipendenze, per ridurre gli incroci.
+    const pos = new Map();
+    rows.forEach(row => {
+      row.sort((a, b) => {
+        const bary = t => t.blockedBy.length
+          ? t.blockedBy.reduce((s, n) => s + pos.get(n), 0) / t.blockedBy.length
+          : -1;
+        return bary(a) - bary(b) || (a.milestoneNumber ?? 99) - (b.milestoneNumber ?? 99) || a.number - b.number;
+      });
+      row.forEach((t, i) => pos.set(t.number, i - (row.length - 1) / 2));
     });
-  });
 
-  const svg = document.getElementById("edges");
-  svg.setAttribute("width", width);
-  svg.setAttribute("height", height);
-  svg.innerHTML = `<defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#2b3a6b"/></marker>
-    <marker id="arrow-hl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#6ee7f9"/></marker></defs>`;
-  const edges = [];
-  for (const t of tasks) {
-    for (const b of t.blockedBy) {
-      const from = coords.get(b), to = coords.get(t.number);
-      const x1 = from.x + CARD_W / 2, y1 = from.y + CARD_H;
-      const x2 = to.x + CARD_W / 2, y2 = to.y - 2;
-      const dy = Math.max(30, (y2 - y1) / 2);
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`);
-      path.setAttribute("class", "edge");
-      path.setAttribute("marker-end", "url(#arrow)");
-      svg.appendChild(path);
-      edges.push({ from: b, to: t.number, path });
+    nodes.forEach(el => el.remove());
+    nodes = new Map();
+    edges = [];
+
+    const maxCols = Math.max(0, ...rows.map(r => r.length));
+    const width = maxCols * CARD_W + Math.max(0, maxCols - 1) * GAP_X;
+    const height = rows.length * CARD_H + Math.max(0, rows.length - 1) * GAP_Y;
+    stage.style.width = width + "px";
+    stage.style.height = height + "px";
+
+    const coords = new Map();
+    rows.forEach((row, r) => {
+      row.forEach(t => {
+        const x = LABEL_W + width / 2 + pos.get(t.number) * (CARD_W + GAP_X) - CARD_W / 2;
+        const y = r * (CARD_H + GAP_Y);
+        coords.set(t.number, { x, y });
+
+        const ready = t.state === "open" && t.blockedBy.every(n => byNum.get(n).state === "closed");
+        const stateCls = t.state === "closed" ? "closed" : ready ? "ready" : "open";
+        const stateTxt = t.state === "closed" ? "completata" : ready ? "pronta" : "in attesa";
+
+        const el = document.createElement("button");
+        el.className = "node" + (t.state === "closed" ? " closed" : "");
+        el.style.cssText = `left:${x}px;top:${y}px;height:${CARD_H}px;--w:${CARD_W}px;--phase:${phaseColor(t.milestone)}`;
+        el.innerHTML = `
+          <div class="top"><span class="num">#${t.number}</span><span>${esc(shortMs(t.milestone))}</span>
+            <span class="state ${stateCls}">${stateTxt}</span></div>
+          <div class="title">${esc(t.title)}</div>
+          <div class="dots">${labelDots(t.labels)}</div>`;
+        el.title = t.title;
+        el.addEventListener("click", () => select(t.number));
+        el.addEventListener("mouseenter", () => highlight(t.number));
+        el.addEventListener("mouseleave", () => highlight(selected));
+        stage.appendChild(el);
+        nodes.set(t.number, el);
+      });
+    });
+
+    svg.setAttribute("width", width);
+    svg.setAttribute("height", height);
+    svg.innerHTML = `<defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#2b3a6b"/></marker>
+      <marker id="arrow-hl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#6ee7f9"/></marker></defs>`;
+    for (const t of tasks) {
+      for (const b of t.blockedBy) {
+        const from = coords.get(b), to = coords.get(t.number);
+        const x1 = from.x + CARD_W / 2, y1 = from.y + CARD_H;
+        const x2 = to.x + CARD_W / 2, y2 = to.y - 2;
+        const dy = Math.max(30, (y2 - y1) / 2);
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`);
+        path.setAttribute("class", "edge");
+        path.setAttribute("marker-end", "url(#arrow)");
+        svg.appendChild(path);
+        edges.push({ from: b, to: t.number, path });
+      }
+    }
+
+    // ---- Header e legenda -------------------------------------------------
+    document.getElementById("progress").innerHTML = milestones.map(([, title]) => {
+      const list = tasks.filter(t => t.milestone === title);
+      const done = list.filter(t => t.state === "closed").length;
+      const pct = list.length ? Math.round(done / list.length * 100) : 0;
+      return `<div class="ms"><div class="ms-head"><b>${esc(title)}</b><span>${done}/${list.length}</span></div>
+        <div class="bar"><span style="width:${pct}%;background:${phaseColor(title)}"></span></div></div>`;
+    }).join("");
+
+    document.getElementById("legend").style.width = width + "px";
+    document.getElementById("legend").innerHTML =
+      milestones.map(([, title]) => `<span><i style="background:${phaseColor(title)}"></i>${esc(title)}</span>`).join("") +
+      `<span>↓ la freccia va da una task a quella che sblocca</span>
+       <span><b style="color:var(--accent)">pronta</b> = tutte le dipendenze completate</span>`;
+
+    showMeta();
+
+    // Keep the open task across a data refresh; drop it only if the issue is gone.
+    if (selected != null) {
+      if (byNum.has(selected)) select(selected, false);
+      else closePanel();
     }
   }
 
-  // ---- Header e legenda ---------------------------------------------------
-  document.getElementById("progress").innerHTML = milestones.map(([, title]) => {
-    const list = tasks.filter(t => t.milestone === title);
-    const done = list.filter(t => t.state === "closed").length;
-    const pct = list.length ? Math.round(done / list.length * 100) : 0;
-    return `<div class="ms"><div class="ms-head"><b>${esc(title)}</b><span>${done}/${list.length}</span></div>
-      <div class="bar"><span style="width:${pct}%;background:${phaseColor(title)}"></span></div></div>`;
-  }).join("");
+  function showMeta() {
+    const when = new Date(data.generatedAt).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" });
+    document.getElementById("source").innerHTML =
+      `Dati da <a href="https://github.com/${esc(data.repo)}/issues" target="_blank" rel="noopener">${esc(data.repo)}</a><br>aggiornati il ${esc(when)}`;
+  }
 
-  const when = new Date(data.generatedAt).toLocaleString("it-IT", { dateStyle: "medium", timeStyle: "short" });
-  document.getElementById("meta").innerHTML =
-    `Dati da <a href="https://github.com/${esc(data.repo)}/issues" target="_blank" rel="noopener">${esc(data.repo)}</a><br>aggiornati il ${esc(when)}`;
+  // ---- Aggiornamento -------------------------------------------------------
+  // The data file is reloaded as a script (not with fetch) so the page keeps
+  // working when opened straight from disk; the query string bypasses caches.
+  function loadData() {
+    return new Promise((resolve, reject) => {
+      const previous = window.SEATHER_TASKS;
+      window.SEATHER_TASKS = undefined;
+      const script = document.createElement("script");
+      script.src = `${DATA_URL}?t=${Date.now()}`;
+      script.onload = () => {
+        script.remove();
+        const loaded = window.SEATHER_TASKS;
+        if (loaded && loaded.tasks) resolve(loaded);
+        else { window.SEATHER_TASKS = previous; reject(new Error("tasks.js has no task data")); }
+      };
+      script.onerror = () => {
+        script.remove();
+        window.SEATHER_TASKS = previous;
+        reject(new Error(`cannot load ${DATA_URL}`));
+      };
+      document.head.appendChild(script);
+    });
+  }
 
-  document.getElementById("legend").style.width = width + "px";
-  document.getElementById("legend").innerHTML =
-    milestones.map(([, title]) => `<span><i style="background:${phaseColor(title)}"></i>${esc(title)}</span>`).join("") +
-    `<span>↓ la freccia va da una task a quella che sblocca</span>
-     <span><b style="color:var(--accent)">pronta</b> = tutte le dipendenze completate</span>`;
+  // Comparable view of the tasks as published, before render() adds derived fields.
+  const fingerprint = d => JSON.stringify(d.tasks.map(t => ({ ...t, unlocks: undefined })));
+
+  async function refresh() {
+    if (loading) return;
+    loading = true;
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = "Aggiornamento…";
+    try {
+      const next = await loadData();
+      const checked = new Date().toLocaleTimeString("it-IT", { timeStyle: "short" });
+      if (fingerprint(next) !== fingerprint(data)) {
+        render(next);
+        statusEl.textContent = `mappa aggiornata alle ${checked}`;
+      } else {
+        data = next;
+        showMeta();
+        statusEl.textContent = `nessuna novità alle ${checked}`;
+      }
+      statusEl.classList.remove("failed");
+    } catch (err) {
+      statusEl.textContent = "aggiornamento non riuscito, riprova";
+      statusEl.classList.add("failed");
+      console.error(err);
+    } finally {
+      loading = false;
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = "Aggiorna";
+    }
+  }
 
   // ---- Interazione ---------------------------------------------------------
-  let selected = null;
-
   function related(n) {
     const set = new Set([n]);
     const up = k => byNum.get(k).blockedBy.forEach(b => { if (!set.has(b)) { set.add(b); up(b); } });
@@ -311,8 +401,7 @@
     });
   }
 
-  const panel = document.getElementById("panel");
-  function select(n) {
+  function select(n, scroll = true) {
     selected = n;
     nodes.forEach((el, k) => el.classList.toggle("selected", k === n));
     highlight(n);
@@ -328,7 +417,7 @@
     panel.classList.add("open");
     panel.setAttribute("aria-hidden", "false");
     history.replaceState(null, "", `#${n}`);
-    nodes.get(n).scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    if (scroll) nodes.get(n).scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   }
 
   function closePanel() {
@@ -352,13 +441,6 @@
       box.appendChild(b);
     }
   }
-
-  document.getElementById("p-close").addEventListener("click", closePanel);
-  document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
-  document.querySelector("main").addEventListener("click", e => { if (e.target === e.currentTarget || e.target === stage) closePanel(); });
-
-  const fromHash = parseInt(location.hash.slice(1), 10);
-  if (byNum.has(fromHash)) select(fromHash);
 
   // ---- Utilità -------------------------------------------------------------
   function esc(s) {
@@ -391,10 +473,30 @@
     flush();
     return out.join("");
   }
+
+  // ---- Avvio ---------------------------------------------------------------
+  const initial = window.SEATHER_TASKS;
+  if (!initial || !initial.tasks) {
+    stage.outerHTML = '<div class="error"><b>Dati non trovati.</b><br>Genera <code>tasks.js</code> con <code>python tools/task-map/build.py</code> e ricarica la pagina.</div>';
+    refreshBtn.hidden = true;
+    return;
+  }
+  render(initial);
+
+  document.getElementById("p-close").addEventListener("click", closePanel);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
+  document.querySelector("main").addEventListener("click", e => { if (e.target === e.currentTarget || e.target === stage) closePanel(); });
   window.addEventListener("hashchange", () => {
     const n = parseInt(location.hash.slice(1), 10);
     if (byNum.has(n) && n !== selected) select(n);
   });
+  refreshBtn.addEventListener("click", refresh);
+  setInterval(() => { if (!document.hidden) refresh(); }, AUTO_REFRESH_MS);
+  // A tab left in the background may have missed several checks.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+
+  const fromHash = parseInt(location.hash.slice(1), 10);
+  if (byNum.has(fromHash)) select(fromHash);
 })();
 </script>
 </body>
