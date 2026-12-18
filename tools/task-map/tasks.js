@@ -1,7 +1,7 @@
 // File generato da build.py: non modificarlo a mano.
 window.SEATHER_TASKS = {
   "repo": "LeleOrlandi02/Seather-Project",
-  "generatedAt": "2026-12-18T08:28:03+00:00",
+  "generatedAt": "2026-12-18T08:41:31+00:00",
   "tasks": [
     {
       "number": 2,
@@ -318,6 +318,23 @@ window.SEATHER_TASKS = {
       "blockedBy": [
         13
       ]
+    },
+    {
+      "number": 18,
+      "title": "Mappa delle task viva: aggiornamento automatico ogni 15 minuti e tasto Aggiorna",
+      "state": "open",
+      "url": "https://github.com/LeleOrlandi02/Seather-Project/issues/18",
+      "body": "Rendere la mappa delle task (`tools/task-map`) una pagina \"viva\", sempre allineata alle issue di GitHub.\n\n**Da fare**\n- Aggiornamento automatico dei dati **ogni 15 minuti** (es. workflow GitHub Actions con `schedule`, che esegue `build.py` e ripubblica la pagina)\n- **Tasto \"Aggiorna\"** nella pagina per forzare l'aggiornamento quando serve\n- In pagina: data e ora dell'ultimo aggiornamento e indicazione di un aggiornamento in corso\n- La pagina ricarica i nuovi dati da sola, senza dover ricaricare il browser a mano\n- Raggiungibile con un clic dalla sezione *About* del repository\n\n**Punti da decidere**\n- **Dove pubblicarla.** Il repository è privato: GitHub Pages per un repository privato richiede un piano a pagamento e il sito sarebbe comunque pubblico. Le alternative sono rendere pubblico il repository o usare un hosting con accesso protetto.\n- **Come funziona il tasto.** Con un sito statico il tasto può (a) rileggere i dati già pubblicati, oppure (b) avviare il workflow di aggiornamento (`workflow_dispatch`), che però richiede un token GitHub: non va mai inserito nel codice della pagina.\n- Limiti delle API di GitHub e ritardi di `schedule` di GitHub Actions (le esecuzioni pianificate possono partire in ritardo).\n\n**Fatto quando**\n- Chiudere o modificare un'issue, o una sua dipendenza, si riflette sulla mappa entro 15 minuti senza interventi manuali\n- Il tasto \"Aggiorna\" porta la mappa allo stato attuale delle issue\n",
+      "labels": [
+        {
+          "name": "area:infra",
+          "color": "6e7781"
+        }
+      ],
+      "milestone": null,
+      "milestoneNumber": null,
+      "assignees": [],
+      "blockedBy": []
     }
   ]
 };
