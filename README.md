@@ -236,7 +236,8 @@ Il visore servirà dalla Fase 2 in poi, per verificare comfort, scala e prestazi
 - **Branch**: `main` sempre stabile; il lavoro avviene su `feature/...`, `fix/...`, `docs/...`, `chore/...`
 - **Pull request**: ogni modifica entra in `main` tramite PR
 - **Commit**: stile [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`)
-- **Pianificazione**: GitHub Issues e Milestones, una milestone per fase
+- **Pianificazione**: GitHub Issues e Milestones, una milestone per fase; le dipendenze tra issue sono quelle native di GitHub ("Blocked by")
+- **Mappa delle task**: [tools/task-map](tools/task-map/README.md) mostra tutte le issue come una mappa interattiva delle dipendenze
 - **Decisioni**: ogni scelta architetturale importante diventa un ADR in `docs/decisions/`
 
 ## Decisioni aperte
