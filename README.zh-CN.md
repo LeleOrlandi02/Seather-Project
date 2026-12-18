@@ -242,7 +242,8 @@ Seather-Project/
 - **分支**：`main` 始终保持稳定；开发在 `feature/...`、`fix/...`、`docs/...`、`chore/...` 分支上进行
 - **Pull request**：所有改动都通过 PR 合入 `main`
 - **提交**：采用 [Conventional Commits](https://www.conventionalcommits.org/) 风格（`feat:`、`fix:`、`docs:`、`chore:`、`test:`、`refactor:`）
-- **规划**：使用 GitHub Issues 和 Milestones，每个阶段一个里程碑
+- **规划**：使用 GitHub Issues 和 Milestones，每个阶段一个里程碑；issue 之间的依赖使用 GitHub 原生的 "Blocked by" 关联
+- **任务地图**：[tools/task-map](tools/task-map/README.md) 将所有 issue 显示为交互式依赖地图（文档为意大利语）
 - **决策**：每个重要的架构选择都会成为 `docs/decisions/` 中的一份 ADR
 
 ## 待定决策

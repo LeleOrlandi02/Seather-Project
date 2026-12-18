@@ -237,7 +237,8 @@ El visor hará falta a partir de la Fase 2, para comprobar la comodidad, la esca
 - **Ramas**: `main` siempre estable; el trabajo se hace en `feature/...`, `fix/...`, `docs/...`, `chore/...`
 - **Pull requests**: todo cambio entra en `main` mediante una PR
 - **Commits**: estilo [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`)
-- **Planificación**: GitHub Issues y Milestones, un milestone por fase
+- **Planificación**: GitHub Issues y Milestones, un milestone por fase; las dependencias entre issues usan los enlaces nativos "Blocked by" de GitHub
+- **Mapa de tareas**: [tools/task-map](tools/task-map/README.md) muestra todas las issues como un mapa interactivo de dependencias (documentación en italiano)
 - **Decisiones**: toda decisión arquitectónica importante se convierte en un ADR en `docs/decisions/`
 
 ## Decisiones abiertas
