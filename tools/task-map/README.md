@@ -6,7 +6,10 @@ Una pagina che mostra tutte le issue di Seather come una mappa: ogni riquadro è
 
 - **Clic su una task**: si apre il pannello con descrizione, fase, etichette, dipendenze e link all'issue su GitHub.
 - **Passaggio del mouse**: evidenzia la catena di task collegate (quelle da cui dipende e quelle che sblocca).
-- **Stato**: *pronta* = tutte le dipendenze sono completate e si può iniziare; *in attesa* = manca ancora qualcosa; *completata* = issue chiusa.
+- **Stato**:
+  - *pronta*: tutte le dipendenze sono completate e si può iniziare (barra sinistra col colore della fase);
+  - *bloccata*: almeno una dipendenza è ancora aperta; il riquadro ha il **lato sinistro rosso** e un **lucchetto** nell'angolo in alto a destra, e passandoci sopra si vede da quali issue è bloccata;
+  - *completata*: issue chiusa; il riquadro è **verde**.
 - **Link diretto a una task**: `index.html#5` apre direttamente l'issue #5.
 - **Tasto Aggiorna**: ricarica i dati pubblicati senza ricaricare la pagina e lascia aperta la task selezionata. La pagina lo fa anche da sola ogni 5 minuti e quando si torna sulla scheda. In alto a destra ci sono data e ora dei dati.
 
