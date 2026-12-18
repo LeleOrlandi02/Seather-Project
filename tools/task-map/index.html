@@ -15,6 +15,9 @@
     --muted: #93a0c8;
     --accent: #6ee7f9;
     --done: #4ade80;
+    --done-bg: #143a2a;
+    --done-bg-hover: #1a4a35;
+    --blocked: #f87171;
     --f0: #a78bfa;
     --f1: #38bdf8;
     --none: #94a3b8;
@@ -77,12 +80,22 @@
   .node:hover, .node:focus-visible { background: var(--card-hover); outline: none; transform: translateY(-1px); }
   .node.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(110, 231, 249, .25); }
   .node.dim { opacity: .3; }
-  .node.closed { opacity: .75; }
+  /* Completed: the whole card turns green. */
+  .node.closed { background: var(--done-bg); border-color: var(--done); }
+  .node.closed:hover, .node.closed:focus-visible { background: var(--done-bg-hover); }
+  .node.closed::before { background: var(--done); }
   .node.closed .title { text-decoration: line-through; text-decoration-color: var(--done); }
+  /* Blocked: red left edge and a lock badge on the top right corner. */
+  .node.blocked::before { background: var(--blocked); }
+  .lock {
+    position: absolute; top: -10px; right: -10px; width: 24px; height: 24px;
+    display: grid; place-items: center; border-radius: 50%;
+    background: var(--blocked); color: #0b1020; box-shadow: 0 0 0 3px var(--bg);
+  }
   .node .top { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
   .node .num { font-weight: 700; color: var(--text); }
   .node .state { margin-left: auto; font-size: 11px; padding: 1px 8px; border-radius: 99px; border: 1px solid; }
-  .state.open { color: var(--muted); border-color: var(--line); }
+  .state.blocked { color: var(--blocked); border-color: var(--blocked); }
   .state.ready { color: var(--accent); border-color: var(--accent); }
   .state.closed { color: var(--done); border-color: var(--done); }
   .node .title { margin-top: 4px; font-weight: 600; line-height: 1.35; }
@@ -91,6 +104,12 @@
 
   .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 0 auto 18px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .legend i.done { background: var(--done-bg); border: 1px solid var(--done); }
+  .legend i.bar { width: 4px; }
+  .legend .lock-mini { color: var(--blocked); margin-right: 4px; vertical-align: -2px; }
+  .p-state.closed { color: var(--done); }
+  .p-state.ready { color: var(--accent); }
+  .p-state.blocked { color: var(--blocked); }
 
   aside {
     position: fixed; top: 0; right: 0; height: 100%; width: min(520px, 100%);
@@ -168,6 +187,8 @@
   // the delay between a new publication and what the page shows short.
   const AUTO_REFRESH_MS = 5 * 60 * 1000;
   const DATA_URL = "tasks.js";
+  const LOCK_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 1 1 6 0v3H9z"/></svg>';
+  const STATE_TEXT = { closed: "completata", ready: "pronta", blocked: "bloccata" };
 
   const stage = document.getElementById("stage");
   const svg = document.getElementById("edges");
@@ -248,19 +269,20 @@
         const y = r * (CARD_H + GAP_Y);
         coords.set(t.number, { x, y });
 
-        const ready = t.state === "open" && t.blockedBy.every(n => byNum.get(n).state === "closed");
-        const stateCls = t.state === "closed" ? "closed" : ready ? "ready" : "open";
-        const stateTxt = t.state === "closed" ? "completata" : ready ? "pronta" : "in attesa";
+        const status = taskStatus(t);
 
         const el = document.createElement("button");
-        el.className = "node" + (t.state === "closed" ? " closed" : "");
+        el.className = `node ${status}`;
         el.style.cssText = `left:${x}px;top:${y}px;height:${CARD_H}px;--w:${CARD_W}px;--phase:${phaseColor(t.milestone)}`;
         el.innerHTML = `
           <div class="top"><span class="num">#${t.number}</span><span>${esc(shortMs(t.milestone))}</span>
-            <span class="state ${stateCls}">${stateTxt}</span></div>
+            <span class="state ${status}">${STATE_TEXT[status]}</span></div>
           <div class="title">${esc(t.title)}</div>
-          <div class="dots">${labelDots(t.labels)}</div>`;
-        el.title = t.title;
+          <div class="dots">${labelDots(t.labels)}</div>
+          ${status === "blocked" ? `<span class="lock" title="Bloccata da dipendenze aperte">${LOCK_SVG}</span>` : ""}`;
+        el.title = status === "blocked"
+          ? `${t.title}\nBloccata da: ${openBlockers(t).map(n => "#" + n).join(", ")}`
+          : t.title;
         el.addEventListener("click", () => select(t.number));
         el.addEventListener("mouseenter", () => highlight(t.number));
         el.addEventListener("mouseleave", () => highlight(selected));
@@ -304,7 +326,9 @@
     document.getElementById("legend").innerHTML =
       milestones.map(([, title]) => `<span><i style="background:${phaseColor(title)}"></i>${esc(title)}</span>`).join("") +
       `<span>↓ la freccia va da una task a quella che sblocca</span>
-       <span><b style="color:var(--accent)">pronta</b> = tutte le dipendenze completate</span>`;
+       <span><b style="color:var(--accent)">pronta</b> = tutte le dipendenze completate</span>
+       <span><i class="bar" style="background:var(--blocked)"></i><span class="lock-mini">${LOCK_SVG}</span><b style="color:var(--blocked)">bloccata</b> = almeno una dipendenza aperta</span>
+       <span><i class="done"></i><b style="color:var(--done)">completata</b> = issue chiusa</span>`;
 
     showMeta();
 
@@ -406,7 +430,8 @@
     nodes.forEach((el, k) => el.classList.toggle("selected", k === n));
     highlight(n);
     const t = byNum.get(n);
-    document.getElementById("p-num").textContent = `#${t.number} · ${t.state === "closed" ? "completata" : "aperta"}`;
+    const status = taskStatus(t);
+    document.getElementById("p-num").innerHTML = `#${t.number} · <b class="p-state ${status}">${STATE_TEXT[status]}</b>`;
     document.getElementById("p-ms").textContent = t.milestone ? `· ${t.milestone}` : "";
     document.getElementById("p-title").textContent = t.title;
     document.getElementById("p-labels").innerHTML = labelDots(t.labels);
@@ -443,6 +468,11 @@
   }
 
   // ---- Utilità -------------------------------------------------------------
+  function openBlockers(t) { return t.blockedBy.filter(n => byNum.get(n).state !== "closed"); }
+  function taskStatus(t) {
+    if (t.state === "closed") return "closed";
+    return openBlockers(t).length ? "blocked" : "ready";
+  }
   function esc(s) {
     return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
